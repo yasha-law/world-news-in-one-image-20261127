@@ -8,9 +8,10 @@ bounty of the same name
 
 ## The program
 
-- `main.py` at the repo root is the whole entry. Run it with Python 3.13.
-- Standard library only. It must not install anything, read the network,
-  or depend on files outside the repo.
+- `main.py` (renderer) and `stories.py` (the day's news data) at the repo
+  root are the entry. Run `main.py` with Python 3.13.
+- Python + Pillow (CI installs Pillow before running it). It must not read
+  the network or depend on files outside the repo, system fonts excepted.
 - It writes one PNG: `/output/entry.png` if that directory exists and is
   writable, otherwise `./entry.png`.
 - The PNG is at most 1024 by 1024 pixels and at most 1,048,576 bytes.
