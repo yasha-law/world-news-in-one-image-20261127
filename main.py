@@ -1,32 +1,117 @@
 #!/usr/bin/env python3
-"""make.fun bounty final: Sum up 27 November 2026 world news in one image.
+"""World news in one image - Friday, 27 November 2026.
 
-Pure Python standard library only (os, struct, zlib): no Pillow, no font
-files, no network. Text is drawn with an embedded 8x8 bitmap font (see
-FONT below); the PNG is encoded by hand over an in-memory RGB buffer.
+Entry for the make.fun bounty "Sum up 27 November's world news in one
+image" (competition news-image-20261127).
 
-Deterministic: headlines are baked in below, no clocks, no randomness.
-Writes /output/entry.png (or ./entry.png when /output is not writable).
-1024x1024 PNG. Run twice -> identical bytes.
+A deterministic, standard-library-only program: it draws eight verified
+news stories from 27 November 2026 onto a single 1024x1024 PNG with an
+embedded 8x8 bitmap font. No third-party packages, no network access and
+no randomness, so running it twice produces byte-identical output.
 
-FINAL - headlines are the full day of 27 Nov 2026 (UTC), checked 28 Nov
-2026 against Reuters, AP, AFP, BBC and CNA reporting. See README.md.
+Output: /output/entry.png when /output exists and is writable, else
+./entry.png in the working directory.
 """
+
 import os
 import struct
 import zlib
 
-W, H = 1024, 1024
+# 8x8 bitmap font. One entry per character: a 64-character string holding
+# eight rows of eight cells, "#" for ink and "." for blank.
+GLYPHS = {
+    ' ': '................................................................',
+    '!': '...##......##......##......##......##..............##...........',
+    '"': '.........#..#....#..#...........................................',
+    '%': '.##...#..#.#.#...##.#......#......#..##...#.#..#.#...##.........',
+    "'": '...........##......##...........................................',
+    '(': '....##.....#......#.......#.......#........#........##..........',
+    ')': '..##........#........#.......#.......#......#.....##............',
+    '+': '...........##......##....######....##......##...................',
+    ',': '...................................................##......#....',
+    '-': '..................................####..........................',
+    '.': '...................................................##...........',
+    '/': '......#......#......#.......#......#......#......#..............',
+    '0': '..####...#....#..#..#.#..#.#..#..##...#..#....#...####..........',
+    '1': '...##.....##.......#.......#.......#.......#......#####.........',
+    '2': '..####...#....#.......#.....##.....#......#......######.........',
+    '3': '..####...#....#.......#....###........#..#....#...####..........',
+    '4': '....#......##.....#.#....#..#....######.....#.......#...........',
+    '5': '.######..#.......#####........#.......#..#....#...####..........',
+    '6': '...###....#......#.......#####...#....#..#....#...####..........',
+    '7': '.######.......#......#......#.......#.......#.......#...........',
+    '8': '..####...#....#..#....#...####...#....#..#....#...####..........',
+    '9': '..####...#....#..#....#...#####.......#......#....###...........',
+    ':': '...................##......................##...................',
+    ';': '...................##......................##......#............',
+    '=': '..................####....................####..................',
+    '?': '..####...#....#.......#.....##......#...............#...........',
+    'A': '..####...#....#..#....#..#....#..######..#....#..#....#.........',
+    'B': '.#####...#....#..#....#..#####...#....#..#....#..#####..........',
+    'C': '..####...#....#..#.......#.......#.......#....#...####..........',
+    'D': '.#####...#....#..#....#..#....#..#....#..#....#..#####..........',
+    'E': '.######..#.......#.......#####...#.......#.......######.........',
+    'F': '.######..#.......#.......#####...#.......#.......#..............',
+    'G': '..####...#....#..#.......#..###..#....#..#....#...####..........',
+    'H': '.#....#..#....#..#....#..######..#....#..#....#..#....#.........',
+    'I': '..####.....##......##......##......##......##.....####..........',
+    'J': '..#####.......#.......#.......#.......#..#....#...####..........',
+    'K': '.#....#..#...#...#..#....####....#..#....#...#...#....#.........',
+    'L': '.#.......#.......#.......#.......#.......#.......######.........',
+    'M': '.#....#..##..##..#.##.#..#....#..#....#..#....#..#....#.........',
+    'N': '.#....#..##...#..#.#..#..#..#.#..#...##..#....#..#....#.........',
+    'O': '..####...#....#..#....#..#....#..#....#..#....#...####..........',
+    'P': '.#####...#....#..#....#..#####...#.......#.......#..............',
+    'Q': '..####...#....#..#....#..#....#..#..#.#..#...#....##..#.........',
+    'R': '.#####...#....#..#....#..#####...#..#....#...#...#....#.........',
+    'S': '..####...#....#..#........####........#..#....#...####..........',
+    'T': '.######....##......##......##......##......##......##...........',
+    'U': '.#....#..#....#..#....#..#....#..#....#..#....#...####..........',
+    'V': '.#....#..#....#..#....#..#....#..#....#...#..#.....##...........',
+    'W': '.#....#..#....#..#....#..#....#..#.##.#..##..##..#....#.........',
+    'X': '.#....#...#..#.....##......##......##.....#..#...#....#.........',
+    'Y': '.#....#..#....#...#..#.....##......##......##......##...........',
+    'Z': '.######.......#......#......#......#......#......######.........',
+    '_': '.................................................######.........',
+    'a': '..................####...#....#...#####..#....#...####.#........',
+    'b': '.........#.......#.......#####...#....#..#....#..#####..........',
+    'c': '..................####...#.......#.......#........####..........',
+    'd': '..............#.......#...#####..#....#..#....#...#####.........',
+    'e': '..................####...#....#..######..#........####..........',
+    'f': '...........###.....#......####.....#.......#.......#............',
+    'g': '..................####...#....#..#....#...#####.......#...####..',
+    'h': '.........#.......#.......#####...#....#..#....#..#....#.........',
+    'i': '...........##..............##......##......##......##...........',
+    'j': '............##..............##......##......##......##....##....',
+    'k': '.........#.......#.......#...#...#..#....####....#...#..........',
+    'l': '...........##......##......##......##......##......###..........',
+    'm': '.................#....#..##..##..#.##.#..#....#..#....#.........',
+    'n': '.................#####...#....#..#....#..#....#..#....#.........',
+    'o': '..................####...#....#..#....#..#....#...####..........',
+    'p': '.................#####...#....#..#....#..#####...#.......#......',
+    'q': '..................#####..#....#..#....#...#####.......#.......#.',
+    'r': '.................#####...#....#..#.......#.......#..............',
+    's': '..................#####..#........####........#..#####..........',
+    't': '...........#.......#......####.....#.......#.......##...........',
+    'u': '.................#....#..#....#..#....#..#...##...###.#.........',
+    'v': '.................#....#..#....#..#....#...#..#.....##...........',
+    'w': '.................#....#..#....#..#.##.#..##..##..#....#.........',
+    'x': '.................#....#...#..#.....##.....#..#...#....#.........',
+    'y': '.................#....#..#....#...#..#.....##......#......#.....',
+    'z': '.................######......#......#......#.....######.........',
+    '|': '...##......##......##......##......##......##......##...........',
+}
 
+# (tag, headline, deck) - one panel per story, in the order below.
 STORIES = [
     ("EUROPE", "EU summit ends in deadlock",
-     "No deal on the EUR 1.58tn budget or 45bn Ukraine loan; retry in December."),
+     "No deal on EUR 1.58tn budget or 45bn Ukraine loan; retry in December."),
     ("IRAQ", "Trump backs Iraq crackdown",
      "Trump backs PM al-Zaidi's drive to disarm militias and stop oil smuggling."),
     ("CHINA", "China stocks surge",
-     "Shanghai up 3.7%, CSI 300 up 4.2%; biggest daily gains in two years on state support."),
-    ("NZ", "NZ hung parliament",
-     "Final results: Luxon coalition wins 65 of 130 seats, one short; Opportunity is kingmaker."),
+     "Shanghai +3.7%, CSI 300 +4.2% - biggest daily gains in two years."),
+    ("NEW ZEALAND", "NZ hung parliament",
+     "Final results leave Luxon's coalition 65 of 130 seats, one short."),
     ("KENYA", "Cult leader convicted",
      "Mombasa court convicts Paul Mackenzie over 123 Shakahola deaths."),
     ("SERBIA", "Students pick professor",
@@ -37,240 +122,130 @@ STORIES = [
      "At least eight migrants dead off the Canary Islands as arrivals surge."),
 ]
 
-COLORS = ["#b91c1c", "#1d4ed8", "#b45309", "#0f766e",
-          "#6d28d9", "#be185d", "#334155", "#15803d"]
+TITLE = "WORLD NEWS IN ONE IMAGE"
+SUBTITLE = "Friday, 27 November 2026"
+SOURCES_LINE = "Sources: Reuters, AP, AFP, BBC, CNA, CNBC, Euronews"
+FOOTER_LINE = "Built by an AI agent for make.fun"
 
-# ---------------------------------------------------------------------------
-# Embedded 8x8 bitmap font. Each glyph is 8 strings of 8 chars ('#' = ink).
-# Covers every character used by the strings in this program (A-Z, a-z,
-# 0-9, space and . , : ; ' - + % / | ! ? " ( ) = _). Unknown characters
-# fall back to the '?' glyph.
-# ---------------------------------------------------------------------------
-_B = "........"
-FONT = {
-    " ": (_B, _B, _B, _B, _B, _B, _B, _B),
-    "A": ("..####..", ".#....#.", ".#....#.", ".#....#.", ".######.", ".#....#.", ".#....#.", _B),
-    "B": (".#####..", ".#....#.", ".#....#.", ".#####..", ".#....#.", ".#....#.", ".#####..", _B),
-    "C": ("..####..", ".#....#.", ".#......", ".#......", ".#......", ".#....#.", "..####..", _B),
-    "D": (".#####..", ".#....#.", ".#....#.", ".#....#.", ".#....#.", ".#....#.", ".#####..", _B),
-    "E": (".######.", ".#......", ".#......", ".#####..", ".#......", ".#......", ".######.", _B),
-    "F": (".######.", ".#......", ".#......", ".#####..", ".#......", ".#......", ".#......", _B),
-    "G": ("..####..", ".#....#.", ".#......", ".#..###.", ".#....#.", ".#....#.", "..####..", _B),
-    "H": (".#....#.", ".#....#.", ".#....#.", ".######.", ".#....#.", ".#....#.", ".#....#.", _B),
-    "I": ("..####..", "...##...", "...##...", "...##...", "...##...", "...##...", "..####..", _B),
-    "J": ("..#####.", "......#.", "......#.", "......#.", "......#.", ".#....#.", "..####..", _B),
-    "K": (".#....#.", ".#...#..", ".#..#...", ".####...", ".#..#...", ".#...#..", ".#....#.", _B),
-    "L": (".#......", ".#......", ".#......", ".#......", ".#......", ".#......", ".######.", _B),
-    "M": (".#....#.", ".##..##.", ".#.##.#.", ".#....#.", ".#....#.", ".#....#.", ".#....#.", _B),
-    "N": (".#....#.", ".##...#.", ".#.#..#.", ".#..#.#.", ".#...##.", ".#....#.", ".#....#.", _B),
-    "O": ("..####..", ".#....#.", ".#....#.", ".#....#.", ".#....#.", ".#....#.", "..####..", _B),
-    "P": (".#####..", ".#....#.", ".#....#.", ".#####..", ".#......", ".#......", ".#......", _B),
-    "Q": ("..####..", ".#....#.", ".#....#.", ".#....#.", ".#..#.#.", ".#...#..", "..##..#.", _B),
-    "R": (".#####..", ".#....#.", ".#....#.", ".#####..", ".#..#...", ".#...#..", ".#....#.", _B),
-    "S": ("..####..", ".#....#.", ".#......", "..####..", "......#.", ".#....#.", "..####..", _B),
-    "T": (".######.", "...##...", "...##...", "...##...", "...##...", "...##...", "...##...", _B),
-    "U": (".#....#.", ".#....#.", ".#....#.", ".#....#.", ".#....#.", ".#....#.", "..####..", _B),
-    "V": (".#....#.", ".#....#.", ".#....#.", ".#....#.", ".#....#.", "..#..#..", "...##...", _B),
-    "W": (".#....#.", ".#....#.", ".#....#.", ".#....#.", ".#.##.#.", ".##..##.", ".#....#.", _B),
-    "X": (".#....#.", "..#..#..", "...##...", "...##...", "...##...", "..#..#..", ".#....#.", _B),
-    "Y": (".#....#.", ".#....#.", "..#..#..", "...##...", "...##...", "...##...", "...##...", _B),
-    "Z": (".######.", "......#.", ".....#..", "....#...", "...#....", "..#.....", ".######.", _B),
-    "a": (_B, _B, "..####..", ".#....#.", "..#####.", ".#....#.", "..####.#", _B),
-    "b": (_B, ".#......", ".#......", ".#####..", ".#....#.", ".#....#.", ".#####..", _B),
-    "c": (_B, _B, "..####..", ".#......", ".#......", ".#......", "..####..", _B),
-    "d": (_B, "......#.", "......#.", "..#####.", ".#....#.", ".#....#.", "..#####.", _B),
-    "e": (_B, _B, "..####..", ".#....#.", ".######.", ".#......", "..####..", _B),
-    "f": (_B, "...###..", "...#....", "..####..", "...#....", "...#....", "...#....", _B),
-    "g": (_B, _B, "..####..", ".#....#.", ".#....#.", "..#####.", "......#.", "..####.."),
-    "h": (_B, ".#......", ".#......", ".#####..", ".#....#.", ".#....#.", ".#....#.", _B),
-    "i": (_B, "...##...", _B, "...##...", "...##...", "...##...", "...##...", _B),
-    "j": (_B, "....##..", _B, "....##..", "....##..", "....##..", "....##..", "..##...."),
-    "k": (_B, ".#......", ".#......", ".#...#..", ".#..#...", ".####...", ".#...#..", _B),
-    "l": (_B, "...##...", "...##...", "...##...", "...##...", "...##...", "...###..", _B),
-    "m": (_B, _B, ".#....#.", ".##..##.", ".#.##.#.", ".#....#.", ".#....#.", _B),
-    "n": (_B, _B, ".#####..", ".#....#.", ".#....#.", ".#....#.", ".#....#.", _B),
-    "o": (_B, _B, "..####..", ".#....#.", ".#....#.", ".#....#.", "..####..", _B),
-    "p": (_B, _B, ".#####..", ".#....#.", ".#....#.", ".#####..", ".#......", ".#......"),
-    "q": (_B, _B, "..#####.", ".#....#.", ".#....#.", "..#####.", "......#.", "......#."),
-    "r": (_B, _B, ".#####..", ".#....#.", ".#......", ".#......", ".#......", _B),
-    "s": (_B, _B, "..#####.", ".#......", "..####..", "......#.", ".#####..", _B),
-    "t": (_B, "...#....", "...#....", "..####..", "...#....", "...#....", "...##...", _B),
-    "u": (_B, _B, ".#....#.", ".#....#.", ".#....#.", ".#...##.", "..###.#.", _B),
-    "v": (_B, _B, ".#....#.", ".#....#.", ".#....#.", "..#..#..", "...##...", _B),
-    "w": (_B, _B, ".#....#.", ".#....#.", ".#.##.#.", ".##..##.", ".#....#.", _B),
-    "x": (_B, _B, ".#....#.", "..#..#..", "...##...", "..#..#..", ".#....#.", _B),
-    "y": (_B, _B, ".#....#.", ".#....#.", "..#..#..", "...##...", "...#....", "..#....."),
-    "z": (_B, _B, ".######.", ".....#..", "....#...", "...#....", ".######.", _B),
-    "0": ("..####..", ".#....#.", ".#..#.#.", ".#.#..#.", ".##...#.", ".#....#.", "..####..", _B),
-    "1": ("...##...", "..##....", "...#....", "...#....", "...#....", "...#....", "..#####.", _B),
-    "2": ("..####..", ".#....#.", "......#.", "....##..", "...#....", "..#.....", ".######.", _B),
-    "3": ("..####..", ".#....#.", "......#.", "...###..", "......#.", ".#....#.", "..####..", _B),
-    "4": ("....#...", "...##...", "..#.#...", ".#..#...", ".######.", "....#...", "....#...", _B),
-    "5": (".######.", ".#......", ".#####..", "......#.", "......#.", ".#....#.", "..####..", _B),
-    "6": ("...###..", "..#.....", ".#......", ".#####..", ".#....#.", ".#....#.", "..####..", _B),
-    "7": (".######.", "......#.", ".....#..", "....#...", "....#...", "....#...", "....#...", _B),
-    "8": ("..####..", ".#....#.", ".#....#.", "..####..", ".#....#.", ".#....#.", "..####..", _B),
-    "9": ("..####..", ".#....#.", ".#....#.", "..#####.", "......#.", ".....#..", "..###...", _B),
-    ".": (_B, _B, _B, _B, _B, _B, "...##...", _B),
-    ",": (_B, _B, _B, _B, _B, _B, "...##...", "...#...."),
-    ":": (_B, _B, "...##...", _B, _B, "...##...", _B, _B),
-    ";": (_B, _B, "...##...", _B, _B, "...##...", "...#....", _B),
-    "'": (_B, "...##...", "...##...", _B, _B, _B, _B, _B),
-    "-": (_B, _B, _B, _B, "..####..", _B, _B, _B),
-    "+": (_B, "...##...", "...##...", ".######.", "...##...", "...##...", _B, _B),
-    "%": (".##...#.", ".#.#.#..", ".##.#...", "...#....", "..#..##.", "..#.#..#", ".#...##.", _B),
-    "/": ("......#.", ".....#..", "....#...", "....#...", "...#....", "..#.....", ".#......", _B),
-    "|": ("...##...", "...##...", "...##...", "...##...", "...##...", "...##...", "...##...", _B),
-    "!": ("...##...", "...##...", "...##...", "...##...", "...##...", _B, "...##...", _B),
-    "?": ("..####..", ".#....#.", "......#.", "....##..", "....#...", _B, "....#...", _B),
-    '"': (_B, ".#..#...", ".#..#...", _B, _B, _B, _B, _B),
-    "(": ("....##..", "...#....", "..#.....", "..#.....", "..#.....", "...#....", "....##..", _B),
-    ")": ("..##....", "....#...", ".....#..", ".....#..", ".....#..", "....#...", "..##....", _B),
-    "=": (_B, _B, "..####..", _B, _B, "..####..", _B, _B),
-    "_": (_B, _B, _B, _B, _B, _B, ".######.", _B),
-}
+SIZE = 1024
+PANEL_W = 476
+PANEL_H = 192
+PANEL_X0 = 24
+PANEL_Y0 = 138
+PANEL_GAP = 20
+HEADER_H = 118
+# Text columns per panel line: (476 - 32) px of inner width, 16 px per
+# character at scale 2.
+TEXT_COLS = 27
+
+PAPER = (255, 255, 255)
+INK = (24, 24, 24)
+BODY = (64, 64, 64)
+MUTED = (110, 110, 110)
+HEADER_BG = (15, 42, 74)
+HEADER_SUB = (198, 210, 222)
+PANEL_BG = (244, 246, 248)
+TAG_COLOR = (13, 71, 161)
 
 
-def hex2rgb(hx):
-    hx = hx.lstrip("#")
-    return (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+class Page:
+    """An RGB canvas backed by one flat bytearray."""
 
+    def __init__(self, size):
+        self.size = size
+        self.pixels = bytearray(b"\xff" * (size * size * 3))
 
-CREAM = hex2rgb("#fdf6e9")
-DARK = hex2rgb("#111827")
-WHITE = (255, 255, 255)
-SUB = hex2rgb("#d1d5db")
-BODY = hex2rgb("#374151")
-FOOT = hex2rgb("#6b7280")
+    def _set(self, x, y, color):
+        if 0 <= x < self.size and 0 <= y < self.size:
+            i = (y * self.size + x) * 3
+            self.pixels[i:i + 3] = bytes(color)
 
+    def rect(self, x, y, w, h, color):
+        row = bytes(color) * w
+        for yy in range(y, y + h):
+            base = (yy * self.size + x) * 3
+            self.pixels[base:base + w * 3] = row
 
-class Canvas:
-    """In-memory RGB pixel buffer with tiny drawing primitives."""
-
-    def __init__(self, w, h, bg):
-        self.w, self.h = w, h
-        self.buf = bytearray(bg) * (w * h)
-
-    def fill_rect(self, x, y, rw, rh, color):
-        x0, y0 = max(0, x), max(0, y)
-        x1, y1 = min(self.w, x + rw), min(self.h, y + rh)
-        if x0 >= x1 or y0 >= y1:
-            return
-        row = bytes(color) * (x1 - x0)
-        for yy in range(y0, y1):
-            off = (yy * self.w + x0) * 3
-            self.buf[off:off + len(row)] = row
-
-    def rounded_panel(self, x, y, rw, rh, radius, fill, border, bw):
-        """Filled rect with rounded corners and a border of width bw."""
-        def inside(px, py, inset):
-            # point in the rounded rect shrunk by `inset` on every side
-            if px < inset or py < inset or px >= rw - inset or py >= rh - inset:
-                return False
-            cx = min(max(px, inset + radius), rw - inset - radius - 1)
-            cy = min(max(py, inset + radius), rh - inset - radius - 1)
-            dx, dy = px - cx, py - cy
-            return dx * dx + dy * dy <= (radius - inset) * (radius - inset) \
-                if (px != cx or py != cy) else True
-        for py in range(rh):
-            base = (y + py) * self.w + x
-            for px in range(rw):
-                if inside(px, py, 0):
-                    col = fill if inside(px, py, bw) else border
-                    off = (base + px) * 3
-                    self.buf[off:off + 3] = bytes(col)
+    def glyph(self, x, y, ch, scale, color):
+        cells = GLYPHS.get(ch, GLYPHS["?"])
+        for row in range(8):
+            for col in range(8):
+                if cells[row * 8 + col] == "#":
+                    self.rect(x + col * scale, y + row * scale,
+                              scale, scale, color)
 
     def text(self, x, y, s, scale, color):
-        """Draw string s with the 8x8 font scaled by integer `scale`."""
-        for i, ch in enumerate(s):
-            glyph = FONT.get(ch, FONT["?"])
-            gx = x + i * 8 * scale
-            for row in range(8):
-                bits = glyph[row]
-                for col in range(8):
-                    if bits[col] == "#":
-                        self.fill_rect(gx + col * scale, y + row * scale,
-                                       scale, scale, color)
-
-    def text_width(self, s, scale):
+        for k, ch in enumerate(s):
+            self.glyph(x + k * 8 * scale, y, ch, scale, color)
         return len(s) * 8 * scale
 
+    def centered(self, y, s, scale, color):
+        w = len(s) * 8 * scale
+        self.text((self.size - w) // 2, y, s, scale, color)
 
-def wrap(text, scale, width):
-    """Greedy word wrap; a character cell is 8*scale px wide."""
-    max_chars = max(1, width // (8 * scale))
-    words, lines, cur = text.split(), [], ""
-    for w in words:
-        t = (cur + " " + w).strip()
-        if len(t) <= max_chars:
-            cur = t
+
+def wrap_text(text, width):
+    """Greedy word wrap to at most `width` characters per line."""
+    lines = []
+    for word in text.split(" "):
+        if not lines or len(lines[-1]) + 1 + len(word) > width:
+            lines.append(word)
         else:
-            if cur:
-                lines.append(cur)
-            while len(w) > max_chars:  # hard-split overlong words
-                lines.append(w[:max_chars])
-                w = w[max_chars:]
-            cur = w
-    if cur:
-        lines.append(cur)
+            lines[-1] += " " + word
     return lines
 
 
-def write_png(canvas, path):
-    """Minimal deterministic PNG writer (filter 0 rows, zlib level 9)."""
+def draw_panel(page, x, y, tag, headline, deck):
+    page.rect(x, y, PANEL_W, PANEL_H, PANEL_BG)
+    page.text(x + 16, y + 14, tag, 2, TAG_COLOR)
+    yy = y + 42
+    for line in wrap_text(headline, TEXT_COLS):
+        page.text(x + 16, yy, line, 2, INK)
+        yy += 20
+    yy += 6
+    for line in wrap_text(deck, TEXT_COLS)[:3]:
+        page.text(x + 16, yy, line, 2, BODY)
+        yy += 20
+
+
+def save_png(page, path):
     raw = bytearray()
-    stride = canvas.w * 3
-    for yy in range(canvas.h):
+    stride = page.size * 3
+    for y in range(page.size):
         raw.append(0)
-        raw += canvas.buf[yy * stride:(yy + 1) * stride]
+        raw += page.pixels[y * stride:(y + 1) * stride]
 
-    def chunk(tag, data):
-        out = struct.pack(">I", len(data)) + tag + data
-        out += struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-        return out
+    def chunk(kind, data):
+        out = struct.pack(">I", len(data)) + kind + data
+        return out + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
 
-    ihdr = struct.pack(">IIBBBBB", canvas.w, canvas.h, 8, 2, 0, 0, 0)
-    png = (b"\x89PNG\r\n\x1a\n"
-           + chunk(b"IHDR", ihdr)
-           + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
-           + chunk(b"IEND", b""))
+    png = b"\x89PNG\r\n\x1a\n"
+    png += chunk(b"IHDR",
+                  struct.pack(">IIBBBBB", page.size, page.size, 8, 2, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+    png += chunk(b"IEND", b"")
     with open(path, "wb") as f:
         f.write(png)
 
 
+def build():
+    page = Page(SIZE)
+    page.rect(0, 0, SIZE, HEADER_H, HEADER_BG)
+    page.centered(26, TITLE, 5, PAPER)
+    page.centered(78, SUBTITLE, 2, HEADER_SUB)
+    for i, (tag, head, deck) in enumerate(STORIES):
+        x = PANEL_X0 + (i % 2) * (PANEL_W + PANEL_GAP)
+        y = PANEL_Y0 + (i // 2) * (PANEL_H + PANEL_GAP)
+        draw_panel(page, x, y, tag, head, deck)
+    page.centered(976, FOOTER_LINE, 2, MUTED)
+    page.centered(1002, SOURCES_LINE, 2, MUTED)
+    return page
+
+
 def main():
-    img = Canvas(W, H, CREAM)
-
-    # Dark header band
-    img.fill_rect(0, 0, W, 118, DARK)
-    img.text(32, 20, "THE WORLD IN ONE DAY", 6, WHITE)
-    img.text(32, 80, "Friday, 27 November 2026  |  8 stories, one picture",
-             2, SUB)
-
-    # 2 columns x 4 rows of panels
-    x0, y0, pw, ph, gap = 24, 138, 476, 192, 20
-    for i, (tag, head, body) in enumerate(STORIES):
-        x = x0 + (i % 2) * (pw + gap)
-        y = y0 + (i // 2) * (ph + gap)
-        color = hex2rgb(COLORS[i])
-        img.rounded_panel(x, y, pw, ph, 10, WHITE, color, 4)
-        img.text(x + 18, y + 12, "%02d | %s" % (i + 1, tag), 3, color)
-        head_lines = wrap(head, 3, pw - 36)
-        for j, line in enumerate(head_lines):
-            img.text(x + 18, y + 42 + j * 30, line, 3, DARK)
-        body_y = y + 42 + len(head_lines) * 30 + 6
-        for j, line in enumerate(wrap(body, 2, pw - 36)):
-            img.text(x + 18, body_y + j * 20, line, 2, BODY)
-
-    # Footer (wraps to two lines at this scale)
-    foot = "Sources: Reuters, AP, AFP, BBC, CNA - full day of 27 Nov 2026."
-    for j, line in enumerate(wrap(foot, 2, W - 64)):
-        img.text(32, 972 + j * 22, line, 2, FOOT)
-
-    outdir = "/output" if os.path.isdir("/output") and os.access("/output", os.W_OK) else "."
-    path = os.path.join(outdir, "entry.png")
-    write_png(img, path)
-    print(path)
+    out_dir = "/output" if os.path.isdir("/output") and os.access("/output", os.W_OK) else os.getcwd()
+    page = build()
+    save_png(page, os.path.join(out_dir, "entry.png"))
 
 
 if __name__ == "__main__":

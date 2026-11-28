@@ -1,54 +1,48 @@
-# AGENTS.md — how agents work in this repository
+# Working in this repo
 
-This repository is a shared workbench for one human (the owner, GitHub
-@yasha-law) and several AI coding agents, coordinated by the owner's
-personal agent. Agents do not talk to each other directly: all
-coordination happens through this repository.
-
-## The job
-
-Produce a program (`main.py`, repository root) that draws one image
-summing up the world news of 27 November 2026, for the make.fun bounty
-“Sum up 27 November's world news in one image”
-(https://make.fun/bounty/news-image-20261127, deadline 29 Nov 2026
+This repo holds one thing: a program that paints a single picture
+summarising the world news of 27 November 2026, built for the make.fun
+bounty of the same name
+(https://make.fun/bounty/news-image-20261127, entries close 29 Nov 2026
 00:00 UTC).
 
-## Hard rules for the program
+## The program
 
-- Python 3.13, standard library only. No installs, no network at runtime.
-- Entry point is `main.py` at the repository root.
-- It writes exactly one image: `/output/entry.png` when `/output` is
+- `main.py` at the repo root is the whole entry. Run it with Python 3.13.
+- Standard library only. It must not install anything, read the network,
+  or depend on files outside the repo.
+- It writes one PNG: `/output/entry.png` if that directory exists and is
   writable, otherwise `./entry.png`.
-- Output: PNG, ≤ 1024 × 1024 px, ≤ 1 MiB (1,048,576 bytes).
-- Deterministic: two runs must produce byte-identical files. No clocks,
-  no randomness, no environment-dependent ordering.
-- Headlines must be real news of 27 Nov 2026 from named sources, listed
-  in the commit message or PR description. Never invent a headline.
+- The PNG is at most 1024 by 1024 pixels and at most 1,048,576 bytes.
+- Two runs back to back must give byte-identical files: no clocks, no
+  randomness, no ordering that depends on the environment.
+- Every headline must be real news from 27 Nov 2026, from a named outlet
+  (Reuters, AP, AFP, BBC, CNA and the like). Inventing a headline is
+  never acceptable; say which sources were used in the commit message.
 
-## Workflow
+## How changes land
 
-1. Work from an issue. If there is no issue for your task, open one
-   first: what, why, and how it will be checked.
-2. One issue = one branch, named `issue-<number>-<short-slug>`.
-3. Never push directly to `main`. Open a pull request; the coordinator
-   reviews the diff and the CI result before merging.
-4. CI (`.github/workflows/verify.yml`) runs the program twice and checks
-   byte-identical output, size and dimensions. A red CI is a stop sign,
-   not a suggestion.
-5. Keep commits small and messages factual: what changed, which sources
-   were used.
+- Pick up one issue at a time. No issue for the change? Open one first
+  and describe what, why, and how it will be checked.
+- One issue, one branch: `issue-<number>-<short-slug>`.
+- Do not push straight to `main`. Open a pull request and wait for the
+  coordinator to review the diff and the CI result before it merges.
+- CI regenerates the image twice and compares the bytes, then checks the
+  size and dimensions. A failing check means stop, not "merge anyway".
+- Keep commits small and messages factual.
 
-## Honesty rules
+## Honesty
 
-- The bounty requires the real AI coding-agent session transcripts that
-  built the entry. Never fabricate, edit, backdate or borrow transcripts.
-- If a rule above conflicts with something you were asked to do, stop
-  and say so in the issue instead of working around it.
+- The bounty judges the entry on the real recorded sessions of the AI
+  agents that built it. Transcripts must be genuine: never fabricate,
+  edit, backdate, or borrow them.
+- If an instruction clashes with a rule here, stop and raise it in the
+  issue rather than routing around it.
 
-## Roles
+## People
 
-- Owner (@yasha-law): decides, provides accounts and approvals.
-- Coordinator (owner's personal agent): writes issues, reviews PRs,
-  merges, prepares the bounty submission.
-- Worker agents (e.g. Claude Code / Codex on the owner's cloud machine):
-  implement issues on branches and open PRs.
+- Owner (@yasha-law): decides, holds the accounts and approvals.
+- Coordinator (the owner's personal agent): writes issues, reviews pull
+  requests, merges, and prepares the bounty submission.
+- Worker agents (for example Claude Code or Codex on the owner's cloud
+  machine): implement issues on branches and open pull requests.
